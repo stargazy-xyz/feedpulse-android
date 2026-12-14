@@ -141,6 +141,40 @@ class FeedpulsePickerTest {
         assertValid(t)
     }
 
+    @Test fun scheme_shaped_screen_name_falls_back_to_activity_class() {
+        for (name in listOf("Settings:Profile", "myapp://checkout", " Settings:Profile ", "")) {
+            results.clear()
+            lateinit var btn: View
+            val a = launch { act, col -> btn = col.add(Button(act)) }
+            pick(a, PickerOptions(screenName = name))
+            tapCenter(a, btn)
+            val t = selected()
+            assertEquals(name, a.javaClass.name, t.screen)
+            assertValid(t)
+        }
+    }
+
+    @Test fun screen_name_with_colon_that_server_accepts_is_kept() {
+        for (name in listOf("Settings Profile: 1", "/settings:profile", "https://example.com/p")) {
+            results.clear()
+            lateinit var btn: View
+            val a = launch { act, col -> btn = col.add(Button(act)) }
+            pick(a, PickerOptions(screenName = name))
+            tapCenter(a, btn)
+            assertEquals(name, selected().screen)
+            assertValid(selected())
+        }
+    }
+
+    @Test fun map_omits_only_scheme_shaped_screen() {
+        for (screen in listOf("Settings:Profile", "Set\u0001tings:Profile", "myapp://checkout")) {
+            val t = FeedpulseTarget(screen = screen, id = "pay")
+            assertFalse(screen, t.toMap().containsKey("screen"))
+            assertEquals("pay", t.toMap()["id"])
+            assertValid(t)
+        }
+    }
+
     @Test fun label_is_truncated_to_first_n_chars() {
         lateinit var tv: View
         val a = launch { act, col -> tv = col.add(TextView(act).apply { text = "abcdefghij" }) }
