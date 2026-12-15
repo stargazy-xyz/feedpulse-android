@@ -24,7 +24,10 @@ import java.util.WeakHashMap
 data class PickerOptions(
     /** label に残す先頭文字数（0〜200）。0 なら label を返さない。 */
     val labelMaxChars: Int = 40,
-    /** target.screen。null なら Activity のクラス名（R8 で変わるので本番では指定を推奨）。 */
+    /**
+     * target.screen。null・空、または http / https 以外の scheme 形（`Settings:Profile` など）なら
+     * Activity のクラス名（R8 で変わるので本番では指定を推奨）。
+     */
     val screenName: String? = null,
 )
 
@@ -234,7 +237,9 @@ object Feedpulse {
             val decor = activity.window.decorView
             val target = ViewTargetResolver.resolve(
                 root = decor, screenX = x, screenY = y, exclude = overlay, resolvers = resolvers,
-                screen = options.screenName ?: activity.javaClass.name,
+                screen = Sanitize.text(options.screenName, TargetLimits.SCREEN)
+                    ?.takeUnless(Sanitize::hasForeignScheme)
+                    ?: activity.javaClass.name,
                 labelMaxChars = options.labelMaxChars,
                 drawingOrderResolver = drawingOrderResolver,
             ) ?: return

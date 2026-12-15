@@ -22,10 +22,13 @@ data class FeedpulseTarget(
 ) {
     val platform: String get() = PLATFORM
 
-    /** null のフィールドを省いた Map（JSON / RN の WritableMap に変換しやすい形）。 */
+    /**
+     * null のフィールドを省いた Map（JSON / RN の WritableMap に変換しやすい形）。
+     * [screen] が http / https 以外の scheme 形なら、サーバーが target 全体を捨てるので screen だけ省く。
+     */
     fun toMap(): Map<String, Any> = buildMap {
         put("platform", platform)
-        put("screen", screen)
+        if (!Sanitize.hasForeignScheme(screen)) put("screen", screen)
         id?.let { put("id", it) }
         path?.let { put("path", it) }
         rect?.let { put("rect", it.toMap()) }
