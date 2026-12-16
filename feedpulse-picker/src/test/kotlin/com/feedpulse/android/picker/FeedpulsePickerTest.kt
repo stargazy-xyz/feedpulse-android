@@ -175,6 +175,63 @@ class FeedpulsePickerTest {
         }
     }
 
+    @Test fun map_truncates_screen_id_and_path_to_server_limits() {
+        val t = FeedpulseTarget(screen = "s".repeat(600), id = "i".repeat(200), path = "p".repeat(600))
+        val m = t.toMap()
+        assertEquals(TargetLimits.SCREEN, (m["screen"] as String).length)
+        assertEquals(TargetLimits.ID, (m["id"] as String).length)
+        assertEquals(TargetLimits.PATH, (m["path"] as String).length)
+        assertValid(t)
+    }
+
+    @Test fun map_truncation_does_not_split_surrogate_pairs() {
+        val emoji = "\uD83D\uDE00"
+        val t = FeedpulseTarget(screen = "a".repeat(TargetLimits.SCREEN - 1) + emoji, id = "b".repeat(TargetLimits.ID - 1) + emoji)
+        val m = t.toMap()
+        assertEquals("a".repeat(TargetLimits.SCREEN - 1), m["screen"])
+        assertEquals("b".repeat(TargetLimits.ID - 1), m["id"])
+    }
+
+    @Test fun map_keeps_values_within_limits_unchanged() {
+        val t = FeedpulseTarget(screen = "s".repeat(512), id = "i".repeat(128), path = "p".repeat(512))
+        assertEquals("s".repeat(512), t.toMap()["screen"])
+        assertEquals("i".repeat(128), t.toMap()["id"])
+        assertEquals("p".repeat(512), t.toMap()["path"])
+    }
+
+    @Test fun map_sends_url_shaped_screen_up_to_2048_chars_unchanged() {
+        for (prefix in listOf("/users/", "https://example.com/", "HTTP://example.com/", " \u0001/users/")) {
+            val cleanedPrefix = prefix.replace("\u0001", "").trim()
+            val screen = prefix + "a".repeat(2048 - cleanedPrefix.length) + " "
+            val t = FeedpulseTarget(screen = screen)
+            assertEquals(prefix, screen, t.toMap()["screen"])
+            assertValid(t)
+        }
+    }
+
+    @Test fun map_omits_only_url_shaped_screen_over_2048_chars() {
+        for (prefix in listOf("/", "https://example.com/")) {
+            val t = FeedpulseTarget(screen = prefix + "a".repeat(2049 - prefix.length), id = "pay")
+            assertFalse(prefix, t.toMap().containsKey("screen"))
+            assertEquals("pay", t.toMap()["id"])
+            assertValid(t)
+        }
+    }
+
+    @Test fun map_removes_control_chars_and_trims_before_truncating() {
+        fun padded(c: String, n: Int) = " \uFEFF\u0001 " + c + "\u007f" + c.repeat(n - 1) + "  "
+        val t = FeedpulseTarget(
+            screen = padded("s", TargetLimits.SCREEN),
+            id = padded("i", TargetLimits.ID),
+            path = padded("p", TargetLimits.PATH),
+        )
+        val m = t.toMap()
+        assertEquals("s".repeat(TargetLimits.SCREEN), m["screen"])
+        assertEquals("i".repeat(TargetLimits.ID), m["id"])
+        assertEquals("p".repeat(TargetLimits.PATH), m["path"])
+        assertValid(t)
+    }
+
     @Test fun label_is_truncated_to_first_n_chars() {
         lateinit var tv: View
         val a = launch { act, col -> tv = col.add(TextView(act).apply { text = "abcdefghij" }) }

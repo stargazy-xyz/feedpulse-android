@@ -24,13 +24,15 @@ data class FeedpulseTarget(
 
     /**
      * null のフィールドを省いた Map（JSON / RN の WritableMap に変換しやすい形）。
+     * [id] / [path] と URL 形でない [screen] は、制御文字と前後の空白を除いてから上限（128 / 512 / 512 文字）に切る。
+     * URL 形の [screen]（`http://`・`https://`・`/` 始まり）は 2048 文字以下ならそのまま、超えるときは省く。
      * [screen] が http / https 以外の scheme 形なら、サーバーが target 全体を捨てるので screen だけ省く。
      */
     fun toMap(): Map<String, Any> = buildMap {
         put("platform", platform)
-        if (!Sanitize.hasForeignScheme(screen)) put("screen", screen)
-        id?.let { put("id", it) }
-        path?.let { put("path", it) }
+        Sanitize.screen(screen)?.let { put("screen", it) }
+        id?.let { put("id", Sanitize.truncate(Sanitize.clean(it), TargetLimits.ID)) }
+        path?.let { put("path", Sanitize.truncate(Sanitize.clean(it), TargetLimits.PATH)) }
         rect?.let { put("rect", it.toMap()) }
         label?.let { put("label", it) }
     }
