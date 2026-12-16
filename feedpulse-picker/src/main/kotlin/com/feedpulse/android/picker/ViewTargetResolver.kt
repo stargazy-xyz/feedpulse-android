@@ -46,7 +46,7 @@ internal object ViewTargetResolver {
 
         val path = buildPath(elements.subList(0, idx + 1).map { it.segment })
         return FeedpulseTarget(
-            screen = Sanitize.text(screen, TargetLimits.SCREEN) ?: "unknown",
+            screen = Sanitize.capturedScreen(screen) ?: "unknown",
             id = Sanitize.text(chosen.id, TargetLimits.ID), // resolver 由来の ID（Compose 等）もここで上限に揃える
             path = path,
             rect = chosen.rect,

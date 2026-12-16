@@ -30,6 +30,13 @@ internal object Sanitize {
     }
 
     /**
+     * ピッカーが取得する screen。URL 形は [screen] と同じ理由で切らずに返し（上限超過は送信時に省く）、
+     * それ以外は [text] で整えて切る。
+     */
+    fun capturedScreen(raw: String?): String? =
+        if (raw != null && URL_SHAPE.containsMatchIn(clean(raw))) raw else text(raw, TargetLimits.SCREEN)
+
+    /**
      * http / https 以外の scheme で始まる形（`Settings:Profile` など）か。サーバー（web の `sanitizeTargetScreen`）は
      * このような screen があると target 全体を捨てる。サーバーと同じく、制御文字を除いて trim した値で判定する。
      */

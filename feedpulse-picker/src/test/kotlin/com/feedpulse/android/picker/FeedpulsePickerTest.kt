@@ -232,6 +232,40 @@ class FeedpulsePickerTest {
         assertValid(t)
     }
 
+    @Test fun picker_keeps_url_shaped_screen_name_uncut() {
+        for (name in listOf("/users/" + "a".repeat(600), "https://example.com/" + "a".repeat(600))) {
+            results.clear()
+            lateinit var btn: View
+            val a = launch { act, col -> btn = col.add(Button(act)) }
+            pick(a, PickerOptions(screenName = name))
+            tapCenter(a, btn)
+            val t = selected()
+            assertEquals(name, t.screen)
+            assertEquals(name, t.toMap()["screen"])
+            assertValid(t)
+        }
+    }
+
+    @Test fun picker_url_shaped_screen_name_over_2048_chars_is_omitted_on_send() {
+        val name = "/users/" + "a".repeat(2049)
+        lateinit var btn: View
+        val a = launch { act, col -> btn = col.add(Button(act)) }
+        pick(a, PickerOptions(screenName = name))
+        tapCenter(a, btn)
+        val t = selected()
+        assertEquals(name, t.screen)
+        assertFalse(t.toMap().containsKey("screen"))
+        assertValid(t)
+    }
+
+    @Test fun picker_cuts_non_url_screen_name_to_512_chars() {
+        lateinit var btn: View
+        val a = launch { act, col -> btn = col.add(Button(act)) }
+        pick(a, PickerOptions(screenName = "  Check\nout " + "a".repeat(600)))
+        tapCenter(a, btn)
+        assertEquals("Check out " + "a".repeat(502), selected().screen)
+    }
+
     @Test fun label_is_truncated_to_first_n_chars() {
         lateinit var tv: View
         val a = launch { act, col -> tv = col.add(TextView(act).apply { text = "abcdefghij" }) }
