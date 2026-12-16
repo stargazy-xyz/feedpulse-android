@@ -8,14 +8,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.mockwebserver.SocketPolicy
+import mockwebserver3.SocketEffect
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import mockwebserver3.Dispatcher
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -55,10 +55,10 @@ class FeedpulseClientTest {
 
     private fun mock(fixtureName: String, headersOverride: Map<String, String> = emptyMap()): MockResponse {
         val r = fx(fixtureName).getJSONObject("response")
-        val m = MockResponse().setResponseCode(r.getInt("status")).setBody(r.getJSONObject("body").toString())
+        val m = MockResponse.Builder().code(r.getInt("status")).body(r.getJSONObject("body").toString())
         r.optJSONObject("headers")?.let { h -> h.keys().forEach { m.setHeader(it, h.getString(it)) } }
         headersOverride.forEach { (k, v) -> m.setHeader(k, v) }
-        return m
+        return m.build()
     }
 
     private fun route(path: String, vararg responses: MockResponse) {
@@ -78,8 +78,8 @@ class FeedpulseClientTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = synchronized(this@FeedpulseClientTest) {
                 seen.add(request)
-                val path = request.requestUrl!!.encodedPath
-                val q = routes[path] ?: return MockResponse().setResponseCode(404).setBody("{\"error\":\"not_found\"}")
+                val path = request.url.encodedPath
+                val q = routes[path] ?: return MockResponse.Builder().code(404).body("{\"error\":\"not_found\"}").build()
                 if (q.size > 1) q.removeAt(0) else q[0]
             }
         }
@@ -88,7 +88,7 @@ class FeedpulseClientTest {
 
     @After
     fun tearDown() {
-        runCatching { server.shutdown() }
+        runCatching { server.close() }
     }
 
     private fun client(
@@ -117,7 +117,7 @@ class FeedpulseClientTest {
         )
     }
 
-    private fun requests(path: String) = seen.filter { it.requestUrl!!.encodedPath == path }
+    private fun requests(path: String) = seen.filter { it.url.encodedPath == path }
 
     private fun fail(block: suspend () -> Unit): FeedpulseException {
         try {
@@ -155,11 +155,11 @@ class FeedpulseClientTest {
                 assertEquals(name, if (name == "session-challenge-expired") 2 else 1, requests("/v1/native/session").size)
             }
             // 要求本文が契約どおり（challenge は challenge-ok の値）。
-            val sent = json(requests("/v1/native/session").last().body.readUtf8())
+            val sent = json(requests("/v1/native/session").last().body!!.utf8())
             val want = JSONObject(reqBody.toString()).put("challenge", respBody("challenge-ok").getString("challenge"))
             assertEquals(name, want.toString(), sent.toString().let { JSONObject(it) }.toString().let { reorder(JSONObject(it), want).toString() })
-            assertEquals(name, "pk_example", requests("/v1/native/challenge").last().body.readUtf8().let { json(it).getString("pk") })
-            assertNull(name, requests("/v1/native/session").last().getHeader("Origin"))
+            assertEquals(name, "pk_example", requests("/v1/native/challenge").last().body!!.utf8().let { json(it).getString("pk") })
+            assertNull(name, requests("/v1/native/session").last().headers["Origin"])
         }
     }
 
@@ -191,10 +191,10 @@ class FeedpulseClientTest {
         assertFalse(cfg.isStale)
         assertEquals(cfg, c.config.value)
         val req = requests("/v1/config").single()
-        assertEquals("android", req.getHeader("X-FeedPulse-Platform"))
-        assertEquals("Bearer " + respBody("session-ok-play-integrity").getString("session"), req.getHeader("Authorization"))
-        assertNull(req.getHeader("Origin"))
-        assertEquals("pk_example", req.requestUrl!!.queryParameter("pk"))
+        assertEquals("android", req.headers["X-FeedPulse-Platform"])
+        assertEquals("Bearer " + respBody("session-ok-play-integrity").getString("session"), req.headers["Authorization"])
+        assertNull(req.headers["Origin"])
+        assertEquals("pk_example", req.url.queryParameter("pk"))
 
         // 失敗（前回値も無し）
         for (name in listOf("config-session-expired", "config-rate-limited")) {
@@ -267,11 +267,11 @@ class FeedpulseClientTest {
             assertEquals(name, respBody(name).getString("id"), receipt.id)
 
             val req = requests("/v1/submit").single()
-            assertEquals(name, "android", req.getHeader("X-FeedPulse-Platform"))
-            assertEquals(name, "Bearer " + respBody("session-ok-play-integrity").getString("session"), req.getHeader("Authorization"))
-            assertNull(name, req.getHeader("Origin"))
-            assertTrue(name, req.getHeader("Content-Type")!!.startsWith("application/json"))
-            val sent = json(req.body.readUtf8())
+            assertEquals(name, "android", req.headers["X-FeedPulse-Platform"])
+            assertEquals(name, "Bearer " + respBody("session-ok-play-integrity").getString("session"), req.headers["Authorization"])
+            assertNull(name, req.headers["Origin"])
+            assertTrue(name, req.headers["Content-Type"]!!.startsWith("application/json"))
+            val sent = json(req.body!!.utf8())
             // context.auto は fixture にある場合のみ比較し、無ければ空 auto が付く。
             if (ctx?.has("auto") != true) sent.getJSONObject("context").remove("auto")
             // fixture に冪等キーが無いケースは、SDK が生成したキーを比較から外す。
@@ -284,7 +284,7 @@ class FeedpulseClientTest {
     fun appInfo_isOmittedWhenEmpty() {
         happyRoutes()
         runBlocking { client().submit(formId, mapOf("title" to "x", "severity" to "high")) }
-        val sent = json(requests("/v1/submit").single().body.readUtf8())
+        val sent = json(requests("/v1/submit").single().body!!.utf8())
         assertFalse(sent.getJSONObject("context").has("app"))
     }
 
@@ -323,7 +323,7 @@ class FeedpulseClientTest {
     @Test
     fun nonJsonRateLimitIsRetriedWithRetryAfter() {
         happyRoutes()
-        route("/v1/submit", MockResponse().setResponseCode(429).setHeader("Retry-After", "2").setBody("<html>busy</html>"))
+        route("/v1/submit", MockResponse.Builder().code(429).setHeader("Retry-After", "2").body("<html>busy</html>").build())
         val e = fail { client().submit(formId, mapOf("title" to "x", "severity" to "high")) }
         assertEquals(FeedpulseErrorCode.UNEXPECTED_RESPONSE, e.code)
         assertEquals(2L, e.retryAfterSeconds)
@@ -355,7 +355,7 @@ class FeedpulseClientTest {
                 "submit-rate-limited" -> {
                     assertEquals(listOf(30_000L, 30_000L), sleeps)
                     assertEquals(30L, e.retryAfterSeconds)
-                    val keys = requests("/v1/submit").map { json(it.body.readUtf8()).getString("idempotencyKey") }.toSet()
+                    val keys = requests("/v1/submit").map { json(it.body!!.utf8()).getString("idempotencyKey") }.toSet()
                     assertEquals(3, requests("/v1/submit").size)
                     assertEquals(1, keys.size)
                 }
@@ -405,7 +405,7 @@ class FeedpulseClientTest {
 
     private fun sessionBody(expiresAt: String?): MockResponse {
         val field = if (expiresAt == null) "" else ",\"expiresAt\":$expiresAt"
-        return MockResponse().setResponseCode(200).setBody("{\"session\":\"jwt\"$field}")
+        return MockResponse.Builder().code(200).body("{\"session\":\"jwt\"$field}").build()
     }
 
     private fun assertSessionRejected(expiresAt: String?) {
@@ -447,11 +447,11 @@ class FeedpulseClientTest {
     @Test
     fun submit_retriesServerErrorsWithBackoffAndSameKey() {
         happyRoutes()
-        route("/v1/submit", MockResponse().setResponseCode(503).setBody("{\"error\":\"internal\"}"), mock("submit-ok"))
+        route("/v1/submit", MockResponse.Builder().code(503).body("{\"error\":\"internal\"}").build(), mock("submit-ok"))
         val receipt = runBlocking { client(keys = listOf("generatedKey_0123456789")).submit(formId, mapOf("title" to "x", "severity" to "low")) }
         assertEquals("0b9f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d", receipt.id)
         assertEquals(listOf(1_000L), sleeps)
-        val keys = requests("/v1/submit").map { json(it.body.readUtf8()).getString("idempotencyKey") }
+        val keys = requests("/v1/submit").map { json(it.body!!.utf8()).getString("idempotencyKey") }
         assertEquals(listOf("generatedKey_0123456789", "generatedKey_0123456789"), keys)
     }
 
@@ -486,7 +486,7 @@ class FeedpulseClientTest {
         happyRoutes()
         val target = FeedpulseTarget(screen = "Checkout", id = "checkout.pay")
         runBlocking { client().submit(formId, mapOf("title" to "x", "severity" to "low"), target = target) }
-        val ctx = json(requests("/v1/submit").single().body.readUtf8()).getJSONObject("context")
+        val ctx = json(requests("/v1/submit").single().body!!.utf8()).getJSONObject("context")
         assertEquals("checkout.pay", ctx.getJSONObject("auto").getJSONObject("target").getString("id"))
         assertEquals("android", ctx.getJSONObject("auto").getJSONObject("target").getString("platform"))
         assertFalse(ctx.has("identity"))
@@ -496,9 +496,9 @@ class FeedpulseClientTest {
         seen.clear()
         val cfg = JSONObject(respBody("config-ok").toString())
         cfg.getJSONArray("forms").getJSONObject(0).getJSONObject("definition").put("allowTarget", false)
-        route("/v1/config", MockResponse().setBody(cfg.toString()))
+        route("/v1/config", MockResponse.Builder().body(cfg.toString()).build())
         runBlocking { client().submit(formId, mapOf("title" to "x", "severity" to "low"), target = target) }
-        val ctx2 = json(requests("/v1/submit").single().body.readUtf8()).getJSONObject("context")
+        val ctx2 = json(requests("/v1/submit").single().body!!.utf8()).getJSONObject("context")
         assertFalse(ctx2.getJSONObject("auto").has("target"))
     }
 
@@ -509,7 +509,7 @@ class FeedpulseClientTest {
         c.identify("a.b.c")
         c.identify(null)
         runBlocking { c.submit(formId, mapOf("title" to "x", "severity" to "low")) }
-        assertFalse(json(requests("/v1/submit").single().body.readUtf8()).getJSONObject("context").has("identity"))
+        assertFalse(json(requests("/v1/submit").single().body!!.utf8()).getJSONObject("context").has("identity"))
         val e = fail { c.submit("00000000-0000-4000-8000-000000000000", emptyMap()) }
         assertEquals(FeedpulseErrorCode.UNKNOWN_FORM, e.code)
     }
@@ -517,7 +517,7 @@ class FeedpulseClientTest {
     @Test
     fun error_unknownBodyMapsToUnexpectedOrInternal() {
         happyRoutes()
-        route("/v1/submit", MockResponse().setResponseCode(502).setBody("<html>bad gateway</html>"))
+        route("/v1/submit", MockResponse.Builder().code(502).body("<html>bad gateway</html>").build())
         val e = fail { client().submit(formId, mapOf("title" to "x", "severity" to "low")) }
         assertEquals(FeedpulseErrorCode.INTERNAL, e.code)
         assertEquals(502, e.httpStatus)
@@ -542,7 +542,7 @@ class FeedpulseClientTest {
         val old = JSONObject(respBody("config-ok").toString())
         old.getJSONArray("forms").getJSONObject(0).getJSONObject("definition").getJSONArray("blocks")
             .getJSONObject(2).put("options", JSONArray().put(JSONObject().put("value", "low").put("label", "低")))
-        route("/v1/config", MockResponse().setBody(old.toString()))
+        route("/v1/config", MockResponse.Builder().body(old.toString()).build())
         runBlocking { client(store = store).refreshConfig() }
         route("/v1/config", mock("config-ok"))
         val c = client(store = store)
@@ -555,7 +555,7 @@ class FeedpulseClientTest {
     fun blankOptionalFieldsAreNotSent() {
         happyRoutes()
         runBlocking { client().submit(formId, mapOf("title" to "x", "severity" to "low", "body" to "  ")) }
-        assertFalse(json(requests("/v1/submit").single().body.readUtf8()).getJSONObject("fields").has("body"))
+        assertFalse(json(requests("/v1/submit").single().body!!.utf8()).getJSONObject("fields").has("body"))
     }
 
     @After
@@ -673,8 +673,8 @@ class FeedpulseClientTest {
         val serverNow = now / 1000 - 840
         route(
             "/v1/native/session",
-            MockResponse().setHeader("Date", httpDate(serverNow))
-                .setBody("{\"session\":\"jwt\",\"expiresAt\":${serverNow + 900}}"),
+            MockResponse.Builder().setHeader("Date", httpDate(serverNow))
+                .body("{\"session\":\"jwt\",\"expiresAt\":${serverNow + 900}}").build(),
         )
         val c = client()
         runBlocking { c.refreshConfig(); c.refreshConfig() }
@@ -825,7 +825,7 @@ class FeedpulseClientTest {
     @Test
     fun cancellingScope_disconnectsInFlightRequest() {
         happyRoutes()
-        route("/v1/native/challenge", MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        route("/v1/native/challenge", MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
         val c = client() // 既定の UrlConnectionTransport（読み取りタイムアウト 30 秒）
         runBlocking {
             val started = CompletableDeferred<Unit>()
