@@ -175,6 +175,30 @@ class FeedpulsePickerTest {
         }
     }
 
+    @Test fun map_truncates_screen_id_and_path_to_server_limits() {
+        val t = FeedpulseTarget(screen = "s".repeat(600), id = "i".repeat(200), path = "p".repeat(600))
+        val m = t.toMap()
+        assertEquals(TargetLimits.SCREEN, (m["screen"] as String).length)
+        assertEquals(TargetLimits.ID, (m["id"] as String).length)
+        assertEquals(TargetLimits.PATH, (m["path"] as String).length)
+        assertValid(t)
+    }
+
+    @Test fun map_truncation_does_not_split_surrogate_pairs() {
+        val emoji = "\uD83D\uDE00"
+        val t = FeedpulseTarget(screen = "a".repeat(TargetLimits.SCREEN - 1) + emoji, id = "b".repeat(TargetLimits.ID - 1) + emoji)
+        val m = t.toMap()
+        assertEquals("a".repeat(TargetLimits.SCREEN - 1), m["screen"])
+        assertEquals("b".repeat(TargetLimits.ID - 1), m["id"])
+    }
+
+    @Test fun map_keeps_values_within_limits_unchanged() {
+        val t = FeedpulseTarget(screen = "s".repeat(512), id = "i".repeat(128), path = "p".repeat(512))
+        assertEquals("s".repeat(512), t.toMap()["screen"])
+        assertEquals("i".repeat(128), t.toMap()["id"])
+        assertEquals("p".repeat(512), t.toMap()["path"])
+    }
+
     @Test fun label_is_truncated_to_first_n_chars() {
         lateinit var tv: View
         val a = launch { act, col -> tv = col.add(TextView(act).apply { text = "abcdefghij" }) }

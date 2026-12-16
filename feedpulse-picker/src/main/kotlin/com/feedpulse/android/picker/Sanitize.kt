@@ -35,12 +35,14 @@ internal object Sanitize {
                 sb.append(c); lastSpace = false
             }
         }
-        var s = sb.toString().trimEnd()
-        if (s.length > max) {
-            var end = max
-            if (Character.isHighSurrogate(s[end - 1])) end--
-            s = s.substring(0, end)
-        }
-        return s.ifEmpty { null }
+        return truncate(sb.toString().trimEnd(), max).ifEmpty { null }
+    }
+
+    /** 先頭 [max] 文字（サロゲートペアを割らない）に切る。[max] 以下ならそのまま返す。 */
+    fun truncate(s: String, max: Int): String {
+        if (s.length <= max) return s
+        var end = max
+        if (end > 0 && Character.isHighSurrogate(s[end - 1])) end--
+        return s.substring(0, end)
     }
 }
