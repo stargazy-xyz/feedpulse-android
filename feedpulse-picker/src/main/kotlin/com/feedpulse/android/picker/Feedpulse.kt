@@ -237,7 +237,7 @@ object Feedpulse {
             val decor = activity.window.decorView
             val target = ViewTargetResolver.resolve(
                 root = decor, screenX = x, screenY = y, exclude = overlay, resolvers = resolvers,
-                screen = Sanitize.text(options.screenName, TargetLimits.SCREEN)
+                screen = Sanitize.capturedScreen(options.screenName)
                     ?.takeUnless(Sanitize::hasForeignScheme)
                     ?: activity.javaClass.name,
                 labelMaxChars = options.labelMaxChars,
