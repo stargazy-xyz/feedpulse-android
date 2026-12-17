@@ -9,4 +9,4 @@ import android.view.View
 fun View.feedpulseId(id: String?): View = apply { setTag(R.id.feedpulse_id_tag, id) }
 
 internal val View.explicitFeedpulseId: String?
-    get() = (getTag(R.id.feedpulse_id_tag) as? String)?.let { Sanitize.text(it, TargetLimits.ID) }
+    get() = (getTag(R.id.feedpulse_id_tag) as? String)?.let { Sanitize.text(it, Int.MAX_VALUE) } // 長すぎても選択対象にする。省くのは送る値を作るとき
