@@ -93,14 +93,44 @@ class FeedpulsePickerTest {
         return ViewTargetResolver.resolve(web, 0, 0, null, emptyList(), "s", 80)!!.path
     }
 
-    @Test fun resolver_id_is_cut_to_128_chars() {
+    @Test fun resolver_id_over_128_chars_is_omitted() {
         val act = Robolectric.buildActivity(Activity::class.java).create().get()
         val resolver = object : ViewHitResolver {
             override fun resolve(view: View, screenX: Int, screenY: Int) =
                 listOf(HitElement("a".repeat(129), FeedpulseRect(0.0, 0.0, 1.0, 1.0), null, "Custom"))
         }
         val t = ViewTargetResolver.resolve(View(act), 0, 0, null, listOf(resolver), "s", 80)!!
-        assertEquals("a".repeat(128), t.id)
+        assertNull(t.id)
+        assertTrue(t.path!!.endsWith("Custom"))
+        assertValid(t)
+    }
+
+    @Test fun over_long_explicit_id_is_omitted_without_falling_back_to_ancestor_id() {
+        val act = Robolectric.buildActivity(Activity::class.java).create().get()
+        val resolver = object : ViewHitResolver {
+            override fun resolve(view: View, screenX: Int, screenY: Int) = listOf(
+                HitElement("a".repeat(129), FeedpulseRect(0.0, 0.0, 1.0, 1.0), null, "Inner"),
+                HitElement("outer", FeedpulseRect(0.0, 0.0, 2.0, 2.0), null, "Outer"),
+            )
+        }
+        val t = ViewTargetResolver.resolve(View(act), 0, 0, null, listOf(resolver), "s", 80)!!
+        assertNull(t.id)
+        assertTrue(t.path!!.endsWith("Outer > Inner"))
+        assertEquals(1.0, t.rect!!.w, 0.0)
+        assertValid(t)
+    }
+
+    @Test fun over_long_view_id_is_omitted_and_view_stays_selected() {
+        lateinit var btn: View
+        val a = launch { act, col ->
+            col.feedpulseId("outer")
+            btn = col.add(Button(act).apply { feedpulseId("a".repeat(129)) })
+        }
+        pick(a, PickerOptions(screenName = "s"))
+        tapCenter(a, btn)
+        val t = selected()
+        assertNull(t.id)
+        assertTrue(t.path!!.endsWith("Button"))
         assertValid(t)
     }
 
@@ -175,11 +205,11 @@ class FeedpulsePickerTest {
         }
     }
 
-    @Test fun map_truncates_screen_id_and_path_to_server_limits() {
+    @Test fun map_truncates_screen_and_path_and_omits_id_over_server_limits() {
         val t = FeedpulseTarget(screen = "s".repeat(600), id = "i".repeat(200), path = "p".repeat(600))
         val m = t.toMap()
         assertEquals(TargetLimits.SCREEN, (m["screen"] as String).length)
-        assertEquals(TargetLimits.ID, (m["id"] as String).length)
+        assertFalse(m.containsKey("id"))
         assertEquals(TargetLimits.PATH, (m["path"] as String).length)
         assertValid(t)
     }
@@ -189,7 +219,7 @@ class FeedpulsePickerTest {
         val t = FeedpulseTarget(screen = "a".repeat(TargetLimits.SCREEN - 1) + emoji, id = "b".repeat(TargetLimits.ID - 1) + emoji)
         val m = t.toMap()
         assertEquals("a".repeat(TargetLimits.SCREEN - 1), m["screen"])
-        assertEquals("b".repeat(TargetLimits.ID - 1), m["id"])
+        assertFalse(m.containsKey("id"))
     }
 
     @Test fun map_keeps_values_within_limits_unchanged() {

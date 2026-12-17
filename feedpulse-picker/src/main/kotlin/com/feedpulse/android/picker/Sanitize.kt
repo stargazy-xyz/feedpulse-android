@@ -1,6 +1,6 @@
 package com.feedpulse.android.picker
 
-/** サーバー側（web `context.ts` の `MAX_TARGET_*` / `MAX_RAW_URL`）の上限。id / path / screen の超過はサーバーが target 全体を捨てる。 */
+/** サーバー側（web `context.ts` の `MAX_TARGET_*` / `MAX_RAW_URL`）の上限。id / path / screen の超過はサーバーが target 全体を捨てる。SDK は path / screen を切り、id は省く。 */
 internal object TargetLimits {
     const val SCREEN = 512
     const val ID = 128
@@ -61,6 +61,9 @@ internal object Sanitize {
         }
         return truncate(sb.toString().trimEnd(), max).ifEmpty { null }
     }
+
+    /** 明示 ID。上限を超えるときは null（切り詰めると別の要素の ID と衝突しうる）。 */
+    fun id(cleaned: String?): String? = cleaned?.takeIf { it.length <= TargetLimits.ID }
 
     /** 先頭 [max] 文字（サロゲートペアを割らない）に切る。[max] 以下ならそのまま返す。 */
     fun truncate(s: String, max: Int): String {

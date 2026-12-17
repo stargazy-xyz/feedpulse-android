@@ -1,5 +1,9 @@
 # Changelog
 
+## 未リリース
+
+- 128 文字を超える `target.id` を、切り詰めずに省くように変更（他の項目は送る）。
+
 ## 0.5.0
 
 - **`feedpulse-picker` を使うアプリは compileSdk 37.2 以上が必要（これまでは 36）。** 利用側の `compileSdk` を上げる。minSdk は 23 のまま（`feedpulse-compose` はこれまでどおり 37.2）。

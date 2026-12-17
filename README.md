@@ -166,7 +166,7 @@ Compose の自動取得（text / testTag）は `ViewRootForTest`（半内部 API
 ### target
 
 `{"platform":"android","screen":"…","id":"…","path":"…","rect":{"x","y","w","h"},"label":"…"}`。null のキーは出さない。rect は画面座標の px。
-上限: screen 512 / id 128 / path 512 / label 200 文字。ただし URL 形の screen（`http://`・`https://`・`/` で始まる）は 2048 文字まで受け付け、サーバーがマスクしてから 512 文字に切る。長さは制御文字と前後の空白を除いて数える。サーバー（web の `sanitizeAutoTarget`）は screen / id / path の超過で target 全体を捨て、label は先頭 200 文字に切る。rect の値は有限の数値。
+上限: screen 512 / id 128 / path 512 / label 200 文字。ただし URL 形の screen（`http://`・`https://`・`/` で始まる）は 2048 文字まで受け付け、サーバーがマスクしてから 512 文字に切る。長さは制御文字と前後の空白を除いて数える。サーバー（web の `sanitizeAutoTarget`）は screen / id / path の超過で target 全体を捨て、label は先頭 200 文字に切る。SDK は 128 文字を超える id を切り詰めずに省き、screen / path は上限に切る。rect の値は有限の数値。
 
 `toMap()` / `toJson()` / `submit` は、id / path と URL 形でない screen を、制御文字と前後の空白を除いてから上限に切って送る。URL 形の screen は、2048 文字以下ならそのまま送り、超える場合は screen だけ省く。ピッカーも URL 形の `screenName` は切らずに `FeedpulseTarget.screen` に入れ、それ以外は 512 文字に切る。
 
