@@ -23,7 +23,7 @@ android {
 kotlin { jvmToolchain(17) }
 
 group = "com.feedpulse"
-version = "0.4.0"
+version = "0.5.0"
 
 afterEvaluate {
     publishing {

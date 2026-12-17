@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- **`feedpulse-picker` を使うアプリは compileSdk 37.2 以上が必要（これまでは 36）。** 利用側の `compileSdk` を上げる。minSdk は 23 のまま（`feedpulse-compose` はこれまでどおり 37.2）。
+- 該当箇所ピッカー: http / https 以外の scheme 形の `screenName`（`Settings:Profile` など）で、サーバーが `target` 全体を捨てる問題を修正。この形の `screenName` は使わず Activity のクラス名にする。直接組み立てた `FeedpulseTarget` では `screen` だけを省いて送る。
+- `target` の `screen` / `id` / `path` が上限を超えると、サーバーが `target` 全体を捨てる問題を修正。送信時に制御文字と前後の空白を除いて上限に切る。
+- URL 形の `screen`（`http://`・`https://`・`/` 始まり）は、サーバー側のマスクが効くように切らずに送る（2048 文字を超える場合は `screen` だけを省く）。
+- Gradle wrapper を 9.9.4 に更新（脆弱性 GHSA-586q-8676-p43g、GHSA-882j-w269-vr32 の修正版）。
+
 ## 0.4.0
 
 - **ビルドに使うツールチェーンを Android Gradle Plugin 9.5.3 / Kotlin 2.5.0 / Gradle 9.9.3 に更新。** 古い Kotlin コンパイラを使うアプリは、成果物を読み込めない可能性があるため、利用側のツールチェーンも更新する。
