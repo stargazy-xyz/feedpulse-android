@@ -6,43 +6,29 @@ Feedpulse Android SDK。ヘッドレス（UI・スクリーンショット無し
 
 > **利用には Feedpulse への登録が必要。** SDK を使う前に <https://feedpulse.stargazy.xyz/> でアカウントを登録し、プロジェクトを作成して公開鍵（`pk_`）を発行する。
 
-要件: minSdk 23 以上 / compileSdk 37.2 / JDK 17。成果物は GitHub Packages（`https://maven.pkg.github.com/stargazy-xyz/feedpulse-android`）で配布している。Maven Central には未公開。
+要件: minSdk 23 以上 / compileSdk 37.2 / JDK 17。成果物は Maven Central（groupId `xyz.stargazy`）で配布している。認証は不要。`xyz.stargazy` は 0.5.0 より後の版から配布する（0.5.0 以前は旧 groupId `com.feedpulse` で GitHub Packages にある）。
 
-### 1. リポジトリと認証を追加する
+### 1. リポジトリを確認する
 
-GitHub Packages は読み取りにも認証が要る。`read:packages` 権限の Personal Access Token を作り、`~/.gradle/gradle.properties` に書く（リポジトリにはコミットしない）。
-
-```properties
-gpr.user=<GitHub のユーザー名>
-gpr.key=<read:packages 権限のトークン>
-```
-
-`settings.gradle.kts`（または `build.gradle.kts` の `allprojects`）に追加する。
+`settings.gradle.kts` の `dependencyResolutionManagement` に `google()` と `mavenCentral()` があれば追加の設定は要らない。
 
 ```kotlin
 dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven {
-            url = uri("https://maven.pkg.github.com/stargazy-xyz/feedpulse-android")
-            credentials {
-                username = providers.gradleProperty("gpr.user").orNull
-                password = providers.gradleProperty("gpr.key").orNull
-            }
-        }
     }
 }
 ```
 
-CI では `gpr.user` / `gpr.key` の代わりに環境変数や CI のシークレットから渡す。
-
 ### 2. 依存を追加する
+
+`<version>` は [Maven Central の最新版](https://central.sonatype.com/artifact/xyz.stargazy/feedpulse-picker)（`CHANGELOG.md` で `xyz.stargazy` を案内している版以降）にする。
 
 ```kotlin
 dependencies {
-    implementation("com.feedpulse:feedpulse-picker:0.5.0")   // 本体（View 対応）
-    implementation("com.feedpulse:feedpulse-compose:0.5.0")  // Jetpack Compose を使う場合のみ追加
+    implementation("xyz.stargazy:feedpulse-picker:<version>")   // 本体（View 対応）
+    implementation("xyz.stargazy:feedpulse-compose:<version>")  // Jetpack Compose を使う場合のみ追加
 }
 ```
 

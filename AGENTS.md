@@ -34,7 +34,7 @@ Branch protection に必須ステータスチェック `CI` が残っている�
 
 ## リリース
 
-手順は `RELEASING.md`。バージョンは各モジュールの `build.gradle.kts` の `version` と `CHANGELOG.md`。`vX.Y.Z` タグの push で `release.yml` が GitHub Packages へ公開する。タグ付けと公開はメンテナだけが行い、エージェントはタグを打たない。
+手順は `RELEASING.md`。バージョンは各モジュールの `build.gradle.kts` の `version` と `CHANGELOG.md`。`vX.Y.Z` タグの push で `release.yml` が Maven Central（Central Portal）へ公開する。タグ付けと公開はメンテナだけが行い、エージェントはタグを打たない。
 
 ## 常時守ること（最小ダイジェスト）
 
