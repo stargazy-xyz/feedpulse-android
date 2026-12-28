@@ -823,6 +823,51 @@ class FeedpulseClientTest {
     }
 
     @Test
+    fun refreshConfig_olderSuccessAfterNewerFailure_doesNotClearStaleAndError() {
+        val configCalls = AtomicInteger()
+        val oldReleased = CountDownLatch(1)
+        val oldStarted = CountDownLatch(1)
+        fun body(version: Int) = JSONObject(respBody("config-ok").toString()).also {
+            it.getJSONArray("forms").getJSONObject(0).put("version", version)
+        }.toString()
+        val transport = HttpTransport { req ->
+            val path = req.url.substringAfter("//").substringAfter('/').let { "/" + it.substringBefore('?') }
+            when (path) {
+                "/v1/native/challenge" -> HttpResponse(200, emptyMap(), respBody("challenge-ok").toString())
+                "/v1/native/session" -> HttpResponse(200, emptyMap(), JSONObject().put("session", "s1").put("expiresAt", now / 1000 + 900).toString())
+                "/v1/config" ->
+                    when (configCalls.incrementAndGet()) {
+                        1 -> HttpResponse(200, emptyMap(), body(1))
+                        2 -> {
+                            oldStarted.countDown()
+                            oldReleased.await(5, TimeUnit.SECONDS)
+                            HttpResponse(200, emptyMap(), body(3))
+                        }
+                        3 -> throw IOException("network down")
+                        else -> HttpResponse(500, emptyMap(), "{}")
+                    }
+                else -> HttpResponse(404, emptyMap(), "{}")
+            }
+        }
+        val store = InMemoryConfigStore()
+        val c = client(transport = transport, store = store)
+        runBlocking {
+            c.refreshConfig()
+            assertEquals(1, c.config.value!!.forms.single().version)
+            val old = async(Dispatchers.Default) { c.refreshConfig() }
+            assertTrue(oldStarted.await(5, TimeUnit.SECONDS))
+            val stale = c.refreshConfig()
+            assertTrue(stale.isStale)
+            assertEquals(FeedpulseErrorCode.NETWORK, c.lastError.value!!.code)
+            oldReleased.countDown()
+            val oldResult = old.await()
+            assertTrue("古い成功応答で stale が解除されない", oldResult.isStale)
+            assertEquals(FeedpulseErrorCode.NETWORK, c.lastError.value!!.code)
+            assertEquals("古い version 3 で上書きしない", 1, c.config.value!!.forms.single().version)
+        }
+    }
+
+    @Test
     fun cancellingScope_disconnectsInFlightRequest() {
         happyRoutes()
         route("/v1/native/challenge", MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
