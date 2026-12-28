@@ -6,11 +6,11 @@ Feedpulse Android SDK。ヘッドレス（UI・スクリーンショット無し
 
 > **利用には Feedpulse への登録が必要。** SDK を使う前に <https://feedpulse.stargazy.xyz/> でアカウントを登録し、プロジェクトを作成して公開鍵（`pk_`）を発行する。
 
-要件: minSdk 23 以上 / compileSdk 37.2 / JDK 17。成果物は Maven Central（groupId `xyz.stargazy`）で配布している。認証は不要。
+要件: minSdk 23 以上 / compileSdk 37.2 / JDK 17。成果物は Maven Central（groupId `xyz.stargazy`）で配布している。認証は不要。`xyz.stargazy` は 0.5.0 より後の版から配布する（0.5.0 以前は旧 groupId `com.feedpulse` で GitHub Packages にある）。
 
 ### 1. リポジトリを確認する
 
-`settings.gradle.kts` の `dependencyResolutionManagement` に `mavenCentral()` があれば追加の設定は要らない。
+`settings.gradle.kts` の `dependencyResolutionManagement` に `google()` と `mavenCentral()` があれば追加の設定は要らない。
 
 ```kotlin
 dependencyResolutionManagement {
@@ -23,7 +23,7 @@ dependencyResolutionManagement {
 
 ### 2. 依存を追加する
 
-`<version>` は [Maven Central の最新版](https://central.sonatype.com/artifact/xyz.stargazy/feedpulse-picker)（`CHANGELOG.md` の最新の節と同じ）にする。
+`<version>` は [Maven Central の最新版](https://central.sonatype.com/artifact/xyz.stargazy/feedpulse-picker)（`CHANGELOG.md` で `xyz.stargazy` を案内している版以降）にする。
 
 ```kotlin
 dependencies {

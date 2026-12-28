@@ -49,7 +49,7 @@ mavenPublishing {
         }
         scm {
             url.set("https://github.com/stargazy-xyz/feedpulse-android")
-            connection.set("scm:git:git://github.com/stargazy-xyz/feedpulse-android.git")
+            connection.set("scm:git:https://github.com/stargazy-xyz/feedpulse-android.git")
             developerConnection.set("scm:git:ssh://git@github.com/stargazy-xyz/feedpulse-android.git")
         }
     }

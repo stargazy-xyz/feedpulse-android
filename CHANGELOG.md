@@ -2,7 +2,7 @@
 
 ## 未リリース
 
-- **公開先を GitHub Packages から Maven Central に変更し、groupId を `com.feedpulse` から `xyz.stargazy` に変更。** 利用側は依存を `xyz.stargazy:feedpulse-picker:<version>` / `xyz.stargazy:feedpulse-compose:<version>` に書き換え、GitHub Packages の `repositories` と認証（`gpr.user` / `gpr.key`）を削除する。Kotlin のパッケージ名（`com.feedpulse.android.*`）は変わらない。
+- **公開先を GitHub Packages から Maven Central に変更し、groupId を `com.feedpulse` から `xyz.stargazy` に変更。** 利用側は依存を `xyz.stargazy:feedpulse-picker:<version>` / `xyz.stargazy:feedpulse-compose:<version>` に書き換え、GitHub Packages の `repositories` と認証（`gpr.user` / `gpr.key`）を削除する。Kotlin のパッケージ名（`com.feedpulse.android.*`）は変わらないため、旧座標と新座標を同じアプリに両方入れるとクラスが重複してビルドに失敗する。旧座標を推移的に持ち込むライブラリ（現行の `feedpulse-react-native` など）を使う間は切り替えない。
 - 並行する `refreshConfig` で、より新しい要求が発行済みのとき、古い要求の成功・失敗が `config` / `lastError` を上書きしないように修正（キャッシュなし経路を含む）。
 - 128（UTF-16）を超える `target.id` を、切り詰めずに省くように変更（他の項目は送る）。
 
