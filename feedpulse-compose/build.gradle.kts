@@ -1,9 +1,9 @@
 import com.android.build.api.variant.HostTestBuilder
 
 plugins {
-    `maven-publish`
     id("com.android.library")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.vanniktech.maven.publish")
 }
 
 android {
@@ -20,42 +20,40 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     testOptions { unitTests.isIncludeAndroidResources = true }
-    publishing { singleVariant("release") { withSourcesJar() } }
 }
 
 kotlin { jvmToolchain(17) }
 
-group = "com.feedpulse"
+group = "xyz.stargazy"
 version = "0.5.0"
 
-afterEvaluate {
-    publishing {
-        repositories {
-            maven {
-                name = "GitHubPackages"
-                url = uri("https://maven.pkg.github.com/stargazy-xyz/feedpulse-android")
-                credentials {
-                    username = System.getenv("GITHUB_ACTOR")
-                    password = System.getenv("GITHUB_TOKEN")
-                }
+mavenPublishing {
+    publishToMavenCentral()
+    // 署名鍵（signingInMemoryKey）がある環境（リリース CI）だけ署名する。ローカルの publishToMavenLocal は鍵なしで通る。
+    if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
+    coordinates("xyz.stargazy", "feedpulse-compose", version.toString())
+    pom {
+        name.set("feedpulse-compose")
+        description.set("Feedpulse Android SDK: Jetpack Compose 向け Modifier.feedpulseId")
+        inceptionYear.set("2026")
+        url.set("https://github.com/stargazy-xyz/feedpulse-android")
+        licenses {
+            license {
+                name.set("MIT License")
+                url.set("https://opensource.org/licenses/MIT")
             }
         }
-        publications {
-            register<MavenPublication>("release") {
-                from(components["release"])
-                artifactId = "feedpulse-compose"
-                pom {
-                    name.set("feedpulse-compose")
-                    description.set("Feedpulse Android SDK: Jetpack Compose 向け Modifier.feedpulseId")
-                    url.set("https://github.com/stargazy-xyz/feedpulse-android")
-                    licenses {
-                        license {
-                            name.set("MIT License")
-                            url.set("https://opensource.org/licenses/MIT")
-                        }
-                    }
-                }
+        developers {
+            developer {
+                id.set("stargazy-xyz")
+                name.set("Stargazy")
+                url.set("https://github.com/stargazy-xyz")
             }
+        }
+        scm {
+            url.set("https://github.com/stargazy-xyz/feedpulse-android")
+            connection.set("scm:git:git://github.com/stargazy-xyz/feedpulse-android.git")
+            developerConnection.set("scm:git:ssh://git@github.com/stargazy-xyz/feedpulse-android.git")
         }
     }
 }
