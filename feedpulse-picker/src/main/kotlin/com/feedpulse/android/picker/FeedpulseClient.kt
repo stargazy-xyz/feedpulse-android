@@ -89,8 +89,8 @@ class FeedpulseClient internal constructor(
             val json = parseObject(res.body)
             val fresh = FeedpulseConfig(ConfigCodec.parseForms(json), nowMillis())
             return synchronized(configLock) {
-                if (seq < configAppliedSeq) {
-                    // より新しい要求の結果が反映済み。古い応答で上書きしない。
+                if (seq < configAppliedSeq || seq < configRequestSeq) {
+                    // より新しい要求が発行済み、またはその成功結果が反映済み。古い応答で上書きしない。
                     _config.value ?: fresh
                 } else {
                     configAppliedSeq = seq
@@ -106,9 +106,9 @@ class FeedpulseClient internal constructor(
             val err = e as? FeedpulseException
                 ?: FeedpulseException(FeedpulseErrorCode.UNEXPECTED_RESPONSE, "config を解釈できない: ${e.message}", cause = e)
             val cached = synchronized(configLock) {
-                if (seq < configAppliedSeq) {
-                    // 古い要求の失敗は、反映済みの新しい config と lastError を変えない。
-                    _config.value?.let { return@synchronized it }
+                if (seq < configAppliedSeq || seq < configRequestSeq) {
+                    // 古い要求の失敗は、より新しい要求の結果や in-flight 状態を変えない。
+                    return@synchronized _config.value
                 }
                 _lastError.value = err
                 _config.value?.copy(isStale = true)?.also { _config.value = it }
