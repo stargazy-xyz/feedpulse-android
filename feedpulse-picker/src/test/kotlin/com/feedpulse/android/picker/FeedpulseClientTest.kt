@@ -868,6 +868,140 @@ class FeedpulseClientTest {
     }
 
     @Test
+    fun refreshConfig_olderFailureAfterNewerFailure_doesNotClearStaleAndError() {
+        val configCalls = AtomicInteger()
+        val oldReleased = CountDownLatch(1)
+        val oldStarted = CountDownLatch(1)
+        val transport = HttpTransport { req ->
+            val path = req.url.substringAfter("//").substringAfter('/').let { "/" + it.substringBefore('?') }
+            when (path) {
+                "/v1/native/challenge" -> HttpResponse(200, emptyMap(), respBody("challenge-ok").toString())
+                "/v1/native/session" -> HttpResponse(200, emptyMap(), JSONObject().put("session", "s1").put("expiresAt", now / 1000 + 900).toString())
+                "/v1/config" ->
+                    when (configCalls.incrementAndGet()) {
+                        1 -> HttpResponse(200, emptyMap(), respBody("config-ok").toString())
+                        2 -> {
+                            oldStarted.countDown()
+                            oldReleased.await(5, TimeUnit.SECONDS)
+                            throw IOException("older failure")
+                        }
+                        3 -> throw IOException("newer failure")
+                        else -> HttpResponse(500, emptyMap(), "{}")
+                    }
+                else -> HttpResponse(404, emptyMap(), "{}")
+            }
+        }
+        val c = client(transport = transport)
+        runBlocking {
+            c.refreshConfig()
+            assertFalse(c.config.value!!.isStale)
+            val old = async(Dispatchers.Default) { c.refreshConfig() }
+            assertTrue(oldStarted.await(5, TimeUnit.SECONDS))
+            val stale = c.refreshConfig()
+            assertTrue(stale.isStale)
+            assertEquals("newer failure", c.lastError.value!!.message)
+            oldReleased.countDown()
+            val oldResult = old.await()
+            assertTrue("古い失敗で stale が解除されない", oldResult.isStale)
+            assertEquals("newer failure", c.lastError.value!!.message)
+        }
+    }
+
+    @Test
+    fun refreshConfig_olderFailureWhileNewerInFlight_doesNotMarkStaleOrError() {
+        val configCalls = AtomicInteger()
+        val oldReleased = CountDownLatch(1)
+        val oldStarted = CountDownLatch(1)
+        val newerReleased = CountDownLatch(1)
+        val newerStarted = CountDownLatch(1)
+        fun body(version: Int) = JSONObject(respBody("config-ok").toString()).also {
+            it.getJSONArray("forms").getJSONObject(0).put("version", version)
+        }.toString()
+        val transport = HttpTransport { req ->
+            val path = req.url.substringAfter("//").substringAfter('/').let { "/" + it.substringBefore('?') }
+            when (path) {
+                "/v1/native/challenge" -> HttpResponse(200, emptyMap(), respBody("challenge-ok").toString())
+                "/v1/native/session" -> HttpResponse(200, emptyMap(), JSONObject().put("session", "s1").put("expiresAt", now / 1000 + 900).toString())
+                "/v1/config" ->
+                    when (configCalls.incrementAndGet()) {
+                        1 -> HttpResponse(200, emptyMap(), body(1))
+                        2 -> {
+                            oldStarted.countDown()
+                            oldReleased.await(5, TimeUnit.SECONDS)
+                            throw IOException("older failure")
+                        }
+                        3 -> {
+                            newerStarted.countDown()
+                            newerReleased.await(5, TimeUnit.SECONDS)
+                            HttpResponse(200, emptyMap(), body(2))
+                        }
+                        else -> HttpResponse(500, emptyMap(), "{}")
+                    }
+                else -> HttpResponse(404, emptyMap(), "{}")
+            }
+        }
+        val c = client(transport = transport)
+        runBlocking {
+            c.refreshConfig()
+            assertFalse(c.config.value!!.isStale)
+            assertNull(c.lastError.value)
+            val old = async(Dispatchers.Default) { c.refreshConfig() }
+            assertTrue(oldStarted.await(5, TimeUnit.SECONDS))
+            val newer = async(Dispatchers.Default) { c.refreshConfig() }
+            assertTrue(newerStarted.await(5, TimeUnit.SECONDS))
+            oldReleased.countDown()
+            val oldResult = old.await()
+            assertFalse("新しい要求 in-flight 中の古い失敗で stale にしない", oldResult.isStale)
+            assertNull(c.lastError.value)
+            assertEquals(1, c.config.value!!.forms.single().version)
+            newerReleased.countDown()
+            val newerResult = newer.await()
+            assertEquals(2, newerResult.forms.single().version)
+            assertFalse(newerResult.isStale)
+        }
+    }
+
+    @Test
+    fun refreshConfig_olderFailureWithoutCacheAfterNewerFailure_doesNotOverwriteLastError() {
+        val configCalls = AtomicInteger()
+        val oldReleased = CountDownLatch(1)
+        val oldStarted = CountDownLatch(1)
+        val transport = HttpTransport { req ->
+            val path = req.url.substringAfter("//").substringAfter('/').let { "/" + it.substringBefore('?') }
+            when (path) {
+                "/v1/native/challenge" -> HttpResponse(200, emptyMap(), respBody("challenge-ok").toString())
+                "/v1/native/session" -> HttpResponse(200, emptyMap(), JSONObject().put("session", "s1").put("expiresAt", now / 1000 + 900).toString())
+                "/v1/config" ->
+                    when (configCalls.incrementAndGet()) {
+                        1 -> {
+                            oldStarted.countDown()
+                            oldReleased.await(5, TimeUnit.SECONDS)
+                            throw IOException("older failure")
+                        }
+                        2 -> throw IOException("newer failure")
+                        else -> HttpResponse(500, emptyMap(), "{}")
+                    }
+                else -> HttpResponse(404, emptyMap(), "{}")
+            }
+        }
+        val c = client(transport = transport)
+        assertNull(c.config.value)
+        runBlocking {
+            val old = async(Dispatchers.Default) { runCatching { c.refreshConfig() } }
+            assertTrue(oldStarted.await(5, TimeUnit.SECONDS))
+            val newerErr = fail { c.refreshConfig() }
+            assertEquals("newer failure", newerErr.message)
+            assertEquals("newer failure", c.lastError.value!!.message)
+            oldReleased.countDown()
+            val oldOutcome = old.await()
+            assertTrue(oldOutcome.isFailure)
+            assertEquals("older failure", oldOutcome.exceptionOrNull()!!.message)
+            assertEquals("newer failure", c.lastError.value!!.message)
+            assertNull(c.config.value)
+        }
+    }
+
+    @Test
     fun cancellingScope_disconnectsInFlightRequest() {
         happyRoutes()
         route("/v1/native/challenge", MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())

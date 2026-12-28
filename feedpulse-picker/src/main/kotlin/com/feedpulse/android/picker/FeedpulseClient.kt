@@ -108,7 +108,7 @@ class FeedpulseClient internal constructor(
             val cached = synchronized(configLock) {
                 if (seq < configAppliedSeq || seq < configRequestSeq) {
                     // 古い要求の失敗は、より新しい要求の結果や in-flight 状態を変えない。
-                    _config.value?.let { return@synchronized it }
+                    return@synchronized _config.value
                 }
                 _lastError.value = err
                 _config.value?.copy(isStale = true)?.also { _config.value = it }
