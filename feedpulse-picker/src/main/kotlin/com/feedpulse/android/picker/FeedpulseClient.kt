@@ -62,10 +62,12 @@ class FeedpulseClient internal constructor(
     private val _config = MutableStateFlow<FeedpulseConfig?>(store.load(cacheKey)?.let(ConfigCodec::decodeCache))
     private val _lastError = MutableStateFlow<FeedpulseException?>(null)
 
-    // refreshConfig の世代管理。要求の開始順に番号を振り、より新しい要求の結果が反映済みなら古い応答は捨てる。
+    // refreshConfig の世代管理。要求の開始順に番号を振り、より新しい要求の結果（成功か失敗）が反映済みなら古い応答は反映しない。
     private val configLock = Any()
     private var configRequestSeq = 0L
     private var configAppliedSeq = 0L
+    /** [configAppliedSeq] の要求が失敗ならそのエラー、成功なら null。 */
+    private var configAppliedError: FeedpulseException? = null
 
     /** 直近の config。保存値から復元したものや通信失敗後の前回値は `isStale = true`。未取得なら null。 */
     val config: StateFlow<FeedpulseConfig?> get() = _config
@@ -99,6 +101,8 @@ class FeedpulseClient internal constructor(
                     // 古い要求の失敗は、より新しい要求の結果や in-flight 状態を変えない。
                     return@synchronized _config.value
                 }
+                configAppliedSeq = seq
+                configAppliedError = err
                 _lastError.value = err
                 _config.value?.copy(isStale = true)?.also { _config.value = it }
             }
@@ -108,35 +112,20 @@ class FeedpulseClient internal constructor(
     }
 
     /**
-     * 成功応答を反映する。より新しい `refreshConfig` が in-flight / 反映済みなら上書きせず、
-     * `config` / `lastError` と戻り値が揃うまで短く待つ（古い成功だけ非 null を返さない）。
+     * 成功応答を反映して返す。より新しい要求が進行中やキャンセルなだけなら反映する。
+     * より新しい要求の結果が反映済みなら状態は変えず現在値を返し、現在値が無ければその失敗を投げる。
      */
-    private suspend fun commitFreshConfig(seq: Long, fresh: FeedpulseConfig): FeedpulseConfig {
-        repeat(600) {
-            synchronized(configLock) {
-                when {
-                    seq < configAppliedSeq || seq < configRequestSeq -> {
-                        _config.value?.let { return it }
-                        _lastError.value?.let { throw it }
-                    }
-                    else -> {
-                        configAppliedSeq = seq
-                        store.save(cacheKey, ConfigCodec.encodeForms(fresh.forms, fresh.fetchedAtMillis))
-                        _config.value = fresh
-                        _lastError.value = null
-                        return fresh
-                    }
-                }
-            }
-            delay(5)
-        }
-        synchronized(configLock) {
-            _config.value?.let { return it }
-            _lastError.value?.let { throw it }
-            throw FeedpulseException(
-                FeedpulseErrorCode.UNEXPECTED_RESPONSE,
-                "config の取得が別要求により無効になった",
-            )
+    private fun commitFreshConfig(seq: Long, fresh: FeedpulseConfig): FeedpulseConfig = synchronized(configLock) {
+        if (seq > configAppliedSeq) {
+            // 保存もロック内で行い、古い値で巻き戻らないようにする。
+            store.save(cacheKey, ConfigCodec.encodeForms(fresh.forms, fresh.fetchedAtMillis))
+            configAppliedSeq = seq
+            configAppliedError = null
+            _config.value = fresh
+            _lastError.value = null
+            fresh
+        } else {
+            _config.value ?: throw checkNotNull(configAppliedError)
         }
     }
 

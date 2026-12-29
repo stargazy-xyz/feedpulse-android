@@ -1,18 +1,14 @@
 # Changelog
 
-## 未リリース
+## 0.5.1
 
-- 並行する `refreshConfig` で、キャッシュなしかつより新しい要求が失敗したあとに古い成功応答が戻り値だけ非 null を返し、`config` / `lastError` と乖離する問題を修正。
+- 依存を更新（`play:integrity` 1.7.0）。
+- 並行する `refreshConfig` の扱いを修正。成功した取得は、より新しい要求が進行中やキャンセルなだけなら反映して返す。より新しい要求の成功か失敗が反映済みなら `config` / `lastError` を上書きせず現在値を返し、現在値が無ければその失敗を投げる。失敗した取得は、より新しい要求が発行済みなら `config` / `lastError` を変えない。
+- 128（UTF-16）を超える `target.id` を、切り詰めずに省くように変更（他の項目は送る）。
 - 該当箇所ピッカーの `PickerHandle.cancel()` をメインスレッド必須にした。バックグラウンドから呼ぶと従来は `CalledFromWrongThreadException` 等でオーバーレイが壊れた状態になりうるが、`pickTarget` と同様に [IllegalStateException] で早めに失敗する。
 - Play Integrity 証明取得: `IntegrityTokenClient` を内部テスト注入可能にし、キャンセル後の遅延コールバックは `isActive` で抑止（`invokeOnCancellation` は Play Task に解除手段が無いため後始末フックのみ）。
 - Lint / コンパイラ警告の軽微な修正（`@RequiresApi`、`performClick`、不要な `!!` など）。
 - R8 の consumer ルールに設定・送信まわりの data class を追加。
-
-## 0.5.1
-
-- 依存を更新（`play:integrity` 1.7.0）。
-- 並行する `refreshConfig` で、より新しい要求が発行済みのとき、古い要求の成功・失敗が `config` / `lastError` を上書きしないように修正（キャッシュなし経路を含む）。
-- 128（UTF-16）を超える `target.id` を、切り詰めずに省くように変更（他の項目は送る）。
 
 ## 0.5.0
 

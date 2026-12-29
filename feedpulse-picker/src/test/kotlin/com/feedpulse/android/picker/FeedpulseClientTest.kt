@@ -1042,6 +1042,108 @@ class FeedpulseClientTest {
     }
 
     @Test
+    fun refreshConfig_olderSuccessWithoutCacheWhileNewerInFlight_isAppliedImmediately() {
+        val configCalls = AtomicInteger()
+        val oldReleased = CountDownLatch(1)
+        val oldStarted = CountDownLatch(1)
+        val newerReleased = CountDownLatch(1)
+        val newerStarted = CountDownLatch(1)
+        fun body(version: Int) = JSONObject(respBody("config-ok").toString()).also {
+            it.getJSONArray("forms").getJSONObject(0).put("version", version)
+        }.toString()
+        val transport = HttpTransport { req ->
+            val path = req.url.substringAfter("//").substringAfter('/').let { "/" + it.substringBefore('?') }
+            when (path) {
+                "/v1/native/challenge" -> HttpResponse(200, emptyMap(), respBody("challenge-ok").toString())
+                "/v1/native/session" -> HttpResponse(200, emptyMap(), JSONObject().put("session", "s1").put("expiresAt", now / 1000 + 900).toString())
+                "/v1/config" ->
+                    if (configCalls.incrementAndGet() == 1) {
+                        oldStarted.countDown()
+                        oldReleased.await(5, TimeUnit.SECONDS)
+                        HttpResponse(200, emptyMap(), body(3))
+                    } else {
+                        newerStarted.countDown()
+                        newerReleased.await(5, TimeUnit.SECONDS)
+                        HttpResponse(200, emptyMap(), body(4))
+                    }
+                else -> HttpResponse(404, emptyMap(), "{}")
+            }
+        }
+        val store = InMemoryConfigStore()
+        val c = client(transport = transport, store = store)
+        assertNull(c.config.value)
+        fun savedVersion() = ConfigCodec.decodeCache(store.load("${server.url("/").toString().trimEnd('/')}|pk_example")!!)!!.forms.single().version
+        runBlocking {
+            val old = async(Dispatchers.Default) { c.refreshConfig() }
+            assertTrue(oldStarted.await(5, TimeUnit.SECONDS))
+            val newer = async(Dispatchers.Default) { c.refreshConfig() }
+            assertTrue(newerStarted.await(5, TimeUnit.SECONDS))
+            oldReleased.countDown()
+            val oldResult = old.await()
+            assertEquals(3, oldResult.forms.single().version)
+            assertFalse(oldResult.isStale)
+            assertEquals(3, c.config.value!!.forms.single().version)
+            assertNull(c.lastError.value)
+            assertEquals(3, savedVersion())
+            newerReleased.countDown()
+            assertEquals(4, newer.await().forms.single().version)
+            assertEquals(4, c.config.value!!.forms.single().version)
+            assertEquals(4, savedVersion())
+        }
+    }
+
+    @Test
+    fun refreshConfig_olderSuccessWithoutCacheAfterNewerCancelled_isApplied() {
+        val configCalls = AtomicInteger()
+        val oldReleased = CountDownLatch(1)
+        val oldStarted = CountDownLatch(1)
+        val newerReleased = CountDownLatch(1)
+        val newerStarted = CountDownLatch(1)
+        fun body(version: Int) = JSONObject(respBody("config-ok").toString()).also {
+            it.getJSONArray("forms").getJSONObject(0).put("version", version)
+        }.toString()
+        val transport = HttpTransport { req ->
+            val path = req.url.substringAfter("//").substringAfter('/').let { "/" + it.substringBefore('?') }
+            when (path) {
+                "/v1/native/challenge" -> HttpResponse(200, emptyMap(), respBody("challenge-ok").toString())
+                "/v1/native/session" -> HttpResponse(200, emptyMap(), JSONObject().put("session", "s1").put("expiresAt", now / 1000 + 900).toString())
+                "/v1/config" ->
+                    if (configCalls.incrementAndGet() == 1) {
+                        oldStarted.countDown()
+                        oldReleased.await(5, TimeUnit.SECONDS)
+                        HttpResponse(200, emptyMap(), body(3))
+                    } else {
+                        newerStarted.countDown()
+                        newerReleased.await(5, TimeUnit.SECONDS)
+                        HttpResponse(200, emptyMap(), body(4))
+                    }
+                else -> HttpResponse(404, emptyMap(), "{}")
+            }
+        }
+        val store = InMemoryConfigStore()
+        val c = client(transport = transport, store = store)
+        assertNull(c.config.value)
+        fun savedVersion() = ConfigCodec.decodeCache(store.load("${server.url("/").toString().trimEnd('/')}|pk_example")!!)!!.forms.single().version
+        runBlocking {
+            val old = async(Dispatchers.Default) { c.refreshConfig() }
+            assertTrue(oldStarted.await(5, TimeUnit.SECONDS))
+            val newer = async(Dispatchers.Default) { c.refreshConfig() }
+            assertTrue(newerStarted.await(5, TimeUnit.SECONDS))
+            newer.cancel()
+            oldReleased.countDown()
+            val oldResult = old.await()
+            assertEquals(3, oldResult.forms.single().version)
+            assertFalse(oldResult.isStale)
+            newerReleased.countDown()
+            newer.join()
+            assertTrue(newer.isCancelled)
+            assertEquals("キャンセルした要求の応答は反映しない", 3, c.config.value!!.forms.single().version)
+            assertNull(c.lastError.value)
+            assertEquals(3, savedVersion())
+        }
+    }
+
+    @Test
     fun cancellingScope_disconnectsInFlightRequest() {
         happyRoutes()
         route("/v1/native/challenge", MockResponse.Builder().onResponseStart(SocketEffect.Stall).build())
