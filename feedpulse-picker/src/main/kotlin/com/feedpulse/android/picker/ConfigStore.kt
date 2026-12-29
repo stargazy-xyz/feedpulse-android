@@ -2,7 +2,12 @@ package com.feedpulse.android.picker
 
 import android.content.Context
 
-/** 取得済み config の保存先。失敗時に前回値を使うために使う。 */
+/**
+ * 取得済み config の保存先。失敗時に前回値を使うために使う。
+ *
+ * カスタム実装はスレッドセーフにすること。[PrefsConfigStore] は `SharedPreferences.apply()` で
+ * 非同期コミットするため、プロセス直後の kill では保存が失われることがある。
+ */
 interface ConfigStore {
     fun load(key: String): String?
     fun save(key: String, value: String)

@@ -1,6 +1,6 @@
 package com.feedpulse.android.picker
 
-import android.annotation.TargetApi
+import androidx.annotation.RequiresApi
 import android.app.Activity
 import android.app.Application
 import android.content.Context
@@ -53,7 +53,10 @@ sealed class PickResult {
 
 interface PickerHandle {
     val isActive: Boolean
-    /** ピッカーを閉じる。コールバックには [PickResult.Cancelled] が届く。 */
+    /**
+     * ピッカーを閉じる。コールバックには [PickResult.Cancelled] が届く。
+     * メインスレッドから呼ぶこと。それ以外から呼ぶと [IllegalStateException]。
+     */
     fun cancel()
 }
 
@@ -152,7 +155,7 @@ object Feedpulse {
             runCatching {
                 val k = Class.forName("com.feedpulse.android.compose.ComposeViewResolver")
                 extraResolvers.add(k.getField("INSTANCE").get(null) as ViewHitResolver)
-            }
+            }.also { }
         }
         return extraResolvers.toList()
     }
@@ -246,7 +249,10 @@ object Feedpulse {
             finish(PickResult.Selected(target))
         }
 
-        override fun cancel() = finish(PickResult.Cancelled)
+        override fun cancel() {
+            check(Looper.myLooper() === Looper.getMainLooper()) { "Feedpulse.PickerHandle.cancel はメインスレッドから呼ぶ" }
+            finish(PickResult.Cancelled)
+        }
 
         fun finish(result: PickResult) {
             if (done) return
@@ -255,7 +261,7 @@ object Feedpulse {
             overlay = null
             if (Build.VERSION.SDK_INT >= 33) backCallback?.let { BackCallbacks.unregister(activity, it) }
             backCallback = null
-            runCatching { activity.application.unregisterActivityLifecycleCallbacks(lifecycle) }
+            runCatching { activity.application.unregisterActivityLifecycleCallbacks(lifecycle) }.also { }
             if (active[activity] === this) active.remove(activity)
             callback(result)
         }
@@ -268,7 +274,7 @@ object Feedpulse {
         }
     }
 
-    @TargetApi(33)
+    @RequiresApi(33)
     private object BackCallbacks {
         fun register(activity: Activity, onBack: () -> Unit): Any {
             val cb = OnBackInvokedCallback { onBack() }
@@ -277,7 +283,9 @@ object Feedpulse {
         }
 
         fun unregister(activity: Activity, callback: Any) {
-            runCatching { activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback as OnBackInvokedCallback) }
+            runCatching {
+                activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback as OnBackInvokedCallback)
+            }.also { }
         }
     }
 
@@ -290,6 +298,8 @@ object Feedpulse {
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private var downX = 0f
         private var downY = 0f
+        private var tapX = 0
+        private var tapY = 0
 
         init {
             isFocusable = true
@@ -298,12 +308,20 @@ object Feedpulse {
             contentDescription = null
         }
 
+        override fun performClick(): Boolean {
+            super.performClick()
+            onTap(tapX, tapY)
+            return true
+        }
+
         override fun onTouchEvent(e: MotionEvent): Boolean {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY }
                 MotionEvent.ACTION_UP -> {
                     if (kotlin.math.abs(e.rawX - downX) <= slop && kotlin.math.abs(e.rawY - downY) <= slop) {
-                        onTap(e.rawX.toInt(), e.rawY.toInt())
+                        tapX = e.rawX.toInt()
+                        tapY = e.rawY.toInt()
+                        performClick()
                     }
                 }
             }

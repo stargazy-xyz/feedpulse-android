@@ -88,18 +88,7 @@ class FeedpulseClient internal constructor(
             val res = authed("GET", "/v1/config?pk=" + java.net.URLEncoder.encode(publicKey, "UTF-8"), null)
             val json = parseObject(res.body)
             val fresh = FeedpulseConfig(ConfigCodec.parseForms(json), nowMillis())
-            return synchronized(configLock) {
-                if (seq < configAppliedSeq || seq < configRequestSeq) {
-                    // より新しい要求が発行済み、またはその成功結果が反映済み。古い応答で上書きしない。
-                    _config.value ?: fresh
-                } else {
-                    configAppliedSeq = seq
-                    store.save(cacheKey, ConfigCodec.encodeForms(fresh.forms, fresh.fetchedAtMillis))
-                    _config.value = fresh
-                    _lastError.value = null
-                    fresh
-                }
-            }
+            return commitFreshConfig(seq, fresh)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -115,6 +104,39 @@ class FeedpulseClient internal constructor(
             }
             if (cached != null) return cached
             throw err
+        }
+    }
+
+    /**
+     * 成功応答を反映する。より新しい `refreshConfig` が in-flight / 反映済みなら上書きせず、
+     * `config` / `lastError` と戻り値が揃うまで短く待つ（古い成功だけ非 null を返さない）。
+     */
+    private suspend fun commitFreshConfig(seq: Long, fresh: FeedpulseConfig): FeedpulseConfig {
+        repeat(600) {
+            synchronized(configLock) {
+                when {
+                    seq < configAppliedSeq || seq < configRequestSeq -> {
+                        _config.value?.let { return it }
+                        _lastError.value?.let { throw it }
+                    }
+                    else -> {
+                        configAppliedSeq = seq
+                        store.save(cacheKey, ConfigCodec.encodeForms(fresh.forms, fresh.fetchedAtMillis))
+                        _config.value = fresh
+                        _lastError.value = null
+                        return fresh
+                    }
+                }
+            }
+            delay(5)
+        }
+        synchronized(configLock) {
+            _config.value?.let { return it }
+            _lastError.value?.let { throw it }
+            throw FeedpulseException(
+                FeedpulseErrorCode.UNEXPECTED_RESPONSE,
+                "config の取得が別要求により無効になった",
+            )
         }
     }
 

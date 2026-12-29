@@ -369,6 +369,27 @@ class FeedpulsePickerTest {
         assertEquals(before, (a.window.decorView as ViewGroup).childCount)
     }
 
+    @Test fun cancel_fromBackgroundThread_throws() {
+        val a = launch { act, col -> col.add(Button(act)) }
+        val before = (a.window.decorView as ViewGroup).childCount
+        val h = pick(a)
+        assertTrue(h.isActive)
+        var thrown: Throwable? = null
+        val t = Thread {
+            try {
+                h.cancel()
+            } catch (e: Throwable) {
+                thrown = e
+            }
+        }
+        t.start()
+        t.join(5_000)
+        assertTrue(thrown is IllegalStateException)
+        assertTrue(thrown!!.message!!.contains("メインスレッド"))
+        assertTrue(h.isActive)
+        assertEquals(before + 1, (a.window.decorView as ViewGroup).childCount)
+    }
+
     @Test fun cancel_removes_overlay_and_calls_back_once() {
         val a = launch { act, col -> col.add(Button(act)) }
         val before = (a.window.decorView as ViewGroup).childCount
