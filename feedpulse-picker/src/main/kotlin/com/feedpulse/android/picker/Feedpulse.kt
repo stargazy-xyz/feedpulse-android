@@ -53,7 +53,10 @@ sealed class PickResult {
 
 interface PickerHandle {
     val isActive: Boolean
-    /** ピッカーを閉じる。コールバックには [PickResult.Cancelled] が届く。 */
+    /**
+     * ピッカーを閉じる。コールバックには [PickResult.Cancelled] が届く。
+     * メインスレッドから呼ぶこと。それ以外から呼ぶと [IllegalStateException]。
+     */
     fun cancel()
 }
 

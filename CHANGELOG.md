@@ -3,8 +3,8 @@
 ## 未リリース
 
 - 並行する `refreshConfig` で、キャッシュなしかつより新しい要求が失敗したあとに古い成功応答が戻り値だけ非 null を返し、`config` / `lastError` と乖離する問題を修正。
-- 該当箇所ピッカーの `PickerHandle.cancel()` をメインスレッド必須にした（`pickTarget` と同様）。
-- Play Integrity 証明取得のコルーチンキャンセル連携を改善（`invokeOnCancellation`）。
+- 該当箇所ピッカーの `PickerHandle.cancel()` をメインスレッド必須にした。バックグラウンドから呼ぶと従来は `CalledFromWrongThreadException` 等でオーバーレイが壊れた状態になりうるが、`pickTarget` と同様に [IllegalStateException] で早めに失敗する。
+- Play Integrity 証明取得: `IntegrityTokenClient` を内部テスト注入可能にし、キャンセル後の遅延コールバックは `isActive` で抑止（`invokeOnCancellation` は Play Task に解除手段が無いため後始末フックのみ）。
 - Lint / コンパイラ警告の軽微な修正（`@RequiresApi`、`performClick`、不要な `!!` など）。
 - R8 の consumer ルールに設定・送信まわりの data class を追加。
 

@@ -1,58 +1,66 @@
 package com.feedpulse.android.picker
 
+import android.app.Activity
+import com.google.android.gms.tasks.Tasks
+import com.google.android.play.core.integrity.IntegrityTokenRequest
+import com.google.android.play.core.integrity.IntegrityTokenResponse
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.coroutines.resume
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.suspendCancellableCoroutine
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** [PlayIntegrityAttestor] と同じコルーチンキャンセル連携（`invokeOnCancellation` + `isActive`）の回帰。 */
 class PlayIntegrityAttestorCancellationTest {
-    private class DelayedCallbackAttestor : AppAttestor {
-        private var onLateToken: ((String) -> Unit)? = null
-        private val resumed = AtomicBoolean(false)
+    private class LatePlayIntegrityClient : IntegrityTokenClient {
+        private var onSuccess: ((IntegrityTokenResponse) -> Unit)? = null
+        private var onFailure: ((Exception) -> Unit)? = null
 
-        fun wasResumed(): Boolean = resumed.get()
-
-        override suspend fun attest(challenge: String): String = suspendCancellableCoroutine { cont ->
-            cont.invokeOnCancellation {
-                // Play Integrity の Task と同様、コールバック自体は残りうる。
-            }
-            onLateToken = { token ->
-                if (cont.isActive) {
-                    resumed.set(true)
-                    cont.resume(token)
-                }
-            }
+        override fun requestIntegrityToken(
+            request: IntegrityTokenRequest,
+            onSuccess: (IntegrityTokenResponse) -> Unit,
+            onFailure: (Exception) -> Unit,
+        ): () -> Unit {
+            this.onSuccess = onSuccess
+            this.onFailure = onFailure
+            return {}
         }
 
-        fun deliverLateToken() {
-            onLateToken?.invoke("late-token")
+        fun deliverSuccessLate() {
+            onSuccess?.invoke(
+                object : IntegrityTokenResponse() {
+                    override fun token(): String = "late-token"
+
+                    override fun showDialog(activity: Activity, type: Int) = Tasks.forResult(0)
+                },
+            )
+        }
+
+        fun deliverFailureLate(error: Exception = RuntimeException("late failure")) {
+            onFailure?.invoke(error)
         }
     }
 
     @Test
-    fun cancellation_ignoresLateCallback() {
-        val attestor = DelayedCallbackAttestor()
+    fun cancellation_ignoresLateSuccessAndFailureOnProductionAttestor() {
+        val client = LatePlayIntegrityClient()
+        val attestor = PlayIntegrityAttestor(client)
         runBlocking {
-            val job = async(Dispatchers.Default) {
-                try {
-                    attestor.attest("challenge")
-                } catch (_: CancellationException) {
-                    null
-                }
-            }
+            val job = async(Dispatchers.Default) { attestor.attest("challenge") }
             delay(50)
             job.cancel()
-            runCatching { job.await() }
-            attestor.deliverLateToken()
-            delay(50)
+            // キャンセル直後に Play API 相当の遅延コールバックを同期的に届ける（invokeOnCancellation とのレース）。
+            client.deliverSuccessLate()
+            client.deliverFailureLate()
+            job.join()
+            val outcome = runCatching { job.await() }
+            assertTrue("キャンセル後は await が成功しない", outcome.isFailure)
+            assertFalse(
+                "遅延コールバックでトークンが返らない",
+                outcome.getOrNull() == "late-token",
+            )
         }
-        assertFalse("キャンセル後の遅延コールバックで resume しない", attestor.wasResumed())
     }
 }
