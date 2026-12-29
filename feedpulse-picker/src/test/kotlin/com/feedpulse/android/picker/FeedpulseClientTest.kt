@@ -88,7 +88,7 @@ class FeedpulseClientTest {
 
     @After
     fun tearDown() {
-        runCatching { server.close() }
+        runCatching { server.close() }.also { }
     }
 
     private fun client(
@@ -998,6 +998,46 @@ class FeedpulseClientTest {
             assertEquals("older failure", oldOutcome.exceptionOrNull()!!.message)
             assertEquals("newer failure", c.lastError.value!!.message)
             assertNull(c.config.value)
+        }
+    }
+
+    @Test
+    fun refreshConfig_olderSuccessWithoutCacheAfterNewerFailure_doesNotReturnStaleConfig() {
+        val configCalls = AtomicInteger()
+        val oldReleased = CountDownLatch(1)
+        val oldStarted = CountDownLatch(1)
+        val transport = HttpTransport { req ->
+            val path = req.url.substringAfter("//").substringAfter('/').let { "/" + it.substringBefore('?') }
+            when (path) {
+                "/v1/native/challenge" -> HttpResponse(200, emptyMap(), respBody("challenge-ok").toString())
+                "/v1/native/session" -> HttpResponse(200, emptyMap(), JSONObject().put("session", "s1").put("expiresAt", now / 1000 + 900).toString())
+                "/v1/config" ->
+                    when (configCalls.incrementAndGet()) {
+                        1 -> {
+                            oldStarted.countDown()
+                            oldReleased.await(5, TimeUnit.SECONDS)
+                            HttpResponse(200, emptyMap(), respBody("config-ok").toString())
+                        }
+                        2 -> throw IOException("newer failure")
+                        else -> HttpResponse(500, emptyMap(), "{}")
+                    }
+                else -> HttpResponse(404, emptyMap(), "{}")
+            }
+        }
+        val c = client(transport = transport)
+        assertNull(c.config.value)
+        runBlocking {
+            val old = async(Dispatchers.Default) { runCatching { c.refreshConfig() } }
+            assertTrue(oldStarted.await(5, TimeUnit.SECONDS))
+            val newerErr = fail { c.refreshConfig() }
+            assertEquals("newer failure", newerErr.message)
+            assertEquals("newer failure", c.lastError.value!!.message)
+            oldReleased.countDown()
+            val oldOutcome = old.await()
+            assertTrue(oldOutcome.isFailure)
+            assertEquals("newer failure", oldOutcome.exceptionOrNull()!!.message)
+            assertNull(c.config.value)
+            assertEquals("newer failure", c.lastError.value!!.message)
         }
     }
 

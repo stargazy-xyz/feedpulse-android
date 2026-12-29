@@ -29,6 +29,9 @@ class PlayIntegrityAttestor(
     private val appContext = context.applicationContext
 
     override suspend fun attest(challenge: String): String = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation {
+            // Play Integrity の Task にキャンセル API は無い。コールバックは isActive で抑止する。
+        }
         try {
             val builder = IntegrityTokenRequest.builder().setNonce(challenge)
             if (cloudProjectNumber != null) builder.setCloudProjectNumber(cloudProjectNumber)

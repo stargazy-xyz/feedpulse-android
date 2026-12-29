@@ -29,7 +29,8 @@ internal object ViewTargetResolver {
         var cur: View? = root
         while (cur != null) {
             viewChain.add(cur)
-            val special = resolvers.firstNotNullOfOrNull { runCatching { it.resolve(cur!!, screenX, screenY) }.getOrNull() }
+            val view = cur
+            val special = resolvers.firstNotNullOfOrNull { runCatching { it.resolve(view, screenX, screenY) }.getOrNull() }
             if (special != null) { inner = special; break }
             cur = if (cur is WebView) null else hitChild(cur, screenX, screenY, exclude, drawingOrderResolver)
         }
